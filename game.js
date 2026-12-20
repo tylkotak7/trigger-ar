@@ -1,19 +1,16 @@
 const $=q=>document.querySelector(q),v=$('video'),c=$('canvas'),g=c.getContext('2d'),msg=$('#msg')
-let w,h,play=false,solo=false,hp=100,enemy=100,ammo=8,last=-1000,hit=-1000,hurt=-1000,reloading=0,aim=false,peer,conn,model,scan=-1000,detected=false,audio,leader=false,ready=false,seq=0,received=0,ended=false
+let w,h,play=false,solo=false,hp=100,enemy=100,ammo=12,last=-1000,hit=-1000,hurt=-1000,reloading=0,aim=false,peer,conn,model,scan=-1000,detected=false,audio,leader=false,ready=false,seq=0,received=0,ended=false
 function resize(){w=c.width=innerWidth;h=c.height=innerHeight}
 resize();onresize=resize
 function tone(f,d=.12){if(!audio)return;let o=audio.createOscillator(),a=audio.createGain(),t=audio.currentTime;o.type='triangle';o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f/4,t+d);a.gain.value=.35;a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(audio.destination);o.start();o.stop(t+d)}
 function init(){try{audio=new AudioContext();audio.resume()}catch{}$('article').hidden=true;$('#cancel').hidden=false}
-function start(){play=true;$('main').hidden=true;$('aside').hidden=false;tone(880)}
-function finish(s){if(ended)return;ended=true;document.querySelector('#cameraStart')?.remove();clearInterval(pulse);clearTimeout(deadline);play=false;$('main').hidden=false;$('aside').hidden=true;$('#desc').textContent=s;msg.textContent='';$('#cancel').textContent='Powrót do menu';v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;setTimeout(()=>peer?.destroy(),600)}
-$('#cancel').onclick=$('#exit').onclick=()=>location.reload()
+function start(){begin();$('main').hidden=true;$('aside').hidden=false;tone(880)}
+function finish(s){if(ended)return;ended=true;$('#again').hidden=true;document.querySelector('#cameraStart')?.remove();clearInterval(pulse);clearTimeout(deadline);play=false;$('main').hidden=false;$('aside').hidden=true;$('#desc').textContent=s;msg.textContent='';$('#cancel').textContent='Powrót do menu';v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;setTimeout(()=>peer?.destroy(),600)}
+$('#cancel').onclick=$('#exit').onclick=()=>{if(connected&&!ended)conn.send('bye');location.reload()}
 $('#solo').onclick=()=>{init();solo=true;start()}
 $('#host').onclick=()=>room(true)
 $('#join').onclick=()=>room(false)
 let pulse,deadline,localReady=false,connected=false
-const relay=document.createElement('label')
-relay.innerHTML='<input style="width:auto" type="checkbox"> Tryb zapasowy na obu telefonach<br><small>Publiczny serwer EMQX • bez obrazu</small>'
-$('article').append(relay)
 function timeout(ms,message){clearTimeout(deadline);deadline=setTimeout(()=>finish(message),ms)}
 async function script(path){
 for(const url of ['https://cdn.jsdelivr.net/npm/','https://unpkg.com/']){
@@ -26,27 +23,25 @@ leader=create
 let id=create?String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000):$('#code').value.trim()
 if(!/^\d{6}$/.test(id)){msg.textContent='Wpisz 6 cyfr kodu.';return}
 init()
-const backup=relay.firstChild.checked
-const hint=backup?'Sprawdź kod i tryb zapasowy na obu telefonach.':'Spróbuj trybu zapasowego na obu telefonach.'
+const hint='Sprawdź kod i połączenie z internetem.'
 msg.textContent='Łączenie z serwerem…'
 timeout(20000,'Serwer nie odpowiada. '+hint)
 function waiting(){
 clearTimeout(deadline)
-if(create)msg.textContent='Kod pokoju  '+id+'\n'+(backup?'Tryb zapasowy':'Tryb zwykły')+' • czekam na rywala…'
+if(create)msg.textContent='Kod pokoju  '+id+'\n'+'1 na 1'+' • czekam na rywala…'
 else{msg.textContent='Szukam pokoju '+id+'…';timeout(20000,'Nie udało się połączyć z pokojem. '+hint)}
 }
 try{
-let key='trigger-v2-'+id
-if(backup){
+
 await script('mqtt@5.10.3/dist/mqtt.min.js')
 if(ended)return
 const client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{reconnectPeriod:0,connectTimeout:14000})
 peer={destroy:()=>client.end(true)}
-const mine=crypto.randomUUID(),topic='trigger-ar/v2/'+id+'/',side=create?'a':'b'
+const mine=crypto.randomUUID(),topic='trigger-ar/v3/'+id+'/',side=create?'a':'b'
 let other
 conn={send:d=>client.publish(topic+side,JSON.stringify([mine,other,d]),{qos:1})}
-client.on('error',()=>finish('Błąd serwera zapasowego. Sprawdź internet.'))
-client.on('close',()=>finish('Przerwano połączenie z serwerem zapasowym.'))
+client.on('error',()=>finish('Błąd serwera. Sprawdź internet.'))
+client.on('close',()=>finish('Przerwano połączenie z serwerem.'))
 client.on('connect',()=>client.subscribe(topic+(create?'b':'a'),{qos:1},(e,res)=>{
 if(e||res[0].qos===128)return finish('Serwer odrzucił pokój.')
 waiting()
@@ -64,23 +59,6 @@ if(create&&data==='joined')openChannel()
 else receive(data)
 }catch{}
 })
-return
-}
-await script('peerjs@1.5.4/dist/peerjs.min.js')
-if(ended)return
-peer=create?new Peer(key):new Peer()
-peer.on('error',e=>finish(e.type==='peer-unavailable'?'Nie znaleziono pokoju. Sprawdź kod i tryb na obu telefonach.':'Błąd sieci ('+e.type+'). '+hint))
-peer.on('open',()=>{waiting();if(!create)bind(peer.connect(key,{reliable:true}))})
-peer.on('connection',x=>{if(create&&!conn)bind(x);else x.close()})
-function bind(x){
-conn=x
-timeout(18000,'Telefony nie nawiązały połączenia. '+hint)
-x.on('close',()=>finish('Rywal się rozłączył.'))
-x.on('error',()=>finish('Błąd połączenia. '+hint))
-x.on('data',receive)
-x.on('open',openChannel)
-if(x.open)openChannel()
-}
 }catch(e){finish(e.message+' '+hint)}
 }
 let seen=0
@@ -125,18 +103,90 @@ function receive(d){
 if(ended)return
 seen=Date.now()
 if(d==='ready'){if(!ready){ready=true;if(localReady){conn.send('ready');start()}}return}
+if(d==='bye')return finish('Rywal opuścił pokój.')
+if(!Array.isArray(d)||d[1]!==round)return
+const [kind,,n,x,y,z]=d
+if(kind==='again'&&(over||next&&(wins===2||losses===2))){otherVote=true;if(over)review();return}
 if(!play)return
-if(leader&&d===received+1){received++;damage(false)}
-if(!leader&&Array.isArray(d)&&d.length===2&&d.every(n=>[0,25,50,75,100].includes(n)))state(d[1],d[0])
+if(leader&&kind==='shot'&&n===received+1&&[10,25].includes(x)){
+received++;damage(false,x)
 }
-function damage(own){let a=hp-(own?0:25),b=enemy-(own?25:0);if(!solo)conn.send([a,b]);state(a,b)}
-function state(a,b){if(a<hp){hurt=performance.now();navigator.vibrate?.(90);tone(120)}if(b<enemy){hit=performance.now();tone(1700)}hp=a;enemy=b;if(!a||!b)finish(a?'Wygrana!  '+a+' HP pozostało.':'Przegrana. Rywalowi zostało '+b+' HP.')}
-function reload(){if(!play||ammo===8||reloading)return;reloading=performance.now()+1200;tone(450)}
+if(!leader&&kind==='hp'&&Number.isInteger(n)&&n>version&&[x,y].every(a=>Number.isInteger(a)&&a>=0&&a<=100)&&[10,25].includes(z)){
+version=n;state(y,x,z)
+}
+}
+let wins=0,losses=0,round=0,version=0,go=0,next=0,over=false,vote=false,otherVote=false
+let shots=0,hits=0,heads=0,feedback='',banner='',ticks=4
+function begin(){
+round++;version=received=seq=0;hp=enemy=100;ammo=12;reloading=0
+last=hit=hurt=scan=-1000;aim=0;go=performance.now()+3000;ticks=4;next=0;play=true
+}
+function damage(own,d){
+const a=Math.max(0,hp-(own?0:d)),b=Math.max(0,enemy-(own?d:0))
+if(!solo)conn.send(['hp',round,++version,a,b,d])
+state(a,b,d)
+}
+function state(a,b,d){
+if(a<hp){hurt=performance.now();navigator.vibrate?.(90);tone(120)}
+if(b<enemy){hits++;if(d===25)heads++;feedback=d===25?'HEADSHOT  −25':'TRAFIENIE  −10';hit=performance.now();tone(d===25?2300:1500)}
+hp=a;enemy=b
+if(a&&b)return
+play=false
+if(a)wins++;else losses++
+banner=a?'RUNDA DLA CIEBIE':'RUNDA DLA RYWALA'
+next=performance.now()+2000
+}
+function result(){
+next=0;over=true
+$('aside').hidden=true;$('main').hidden=false
+$('#desc').textContent=(solo?'Trening ukończony':wins===2?'Wygrywasz mecz':'Przegrywasz mecz')+'  •  '+wins+' : '+losses
+msg.textContent='Celność '+Math.round(100*hits/Math.max(1,shots))+'%   •   Trafienia '+hits+'/'+shots+'\nTrafienia w głowę '+heads
+$('#again').hidden=false;$('#again').textContent=solo?'Powtórz trening':otherVote?'Przyjmij rewanż':'Rewanż'
+$('#cancel').textContent='Opuść grę'
+tone(wins===2?1300:200,.45)
+}
+$('#again').onclick=()=>{if(!over||vote)return;vote=true;if(!solo)conn.send(['again',round]);review()}
+function review(){
+if(vote&&(solo||otherVote)){
+over=vote=otherVote=false;wins=losses=shots=hits=heads=0;$('#again').hidden=true;start()
+}else $('#again').textContent=vote?'Czekam na rywala…':'Przyjmij rewanż'
+}
+function reload(){if(!play||ammo===12||reloading)return;reloading=performance.now()+1150;tone(450)}
 $('#reload').onclick=reload
-function fire(){let t=performance.now();if(!play||reloading||t-last<225)return;if(!ammo)return reload();ammo--;last=t;tone(310);navigator.vibrate?.(18)
-if(aim&&(solo||t-scan<300)){if(solo||leader)damage(true);else conn.send(++seq)}}
+function fire(){
+let t=performance.now()
+if(!play||t<go||reloading||t-last<225)return
+if(!ammo)return reload()
+ammo--;shots++;last=t;tone(310);navigator.vibrate?.(18)
+if(aim&&(solo||t-scan<300)){
+if(solo||leader)damage(true,aim);else conn.send(['shot',round,++seq,aim])
+}
+if(!ammo&&play)reload()
+}
 $('#fire').onpointerdown=fire
 onkeydown=e=>{if(e.code==='Space')fire();if(e.code==='KeyR')reload()}
+function zone(p){
+if(!p)return 0
+const ratio=(v.videoWidth||640)/(v.videoHeight||480)
+const ok=i=>p[i]?.visibility>=.55
+const dist=(a,b)=>Math.hypot((a.x-b.x)*ratio,a.y-b.y)
+const center={x:.5,y:.5}
+if(ok(0)&&ok(2)&&ok(5)){
+const width=Math.max(dist(p[2],p[5])*1.15,ok(7)&&ok(8)?dist(p[7],p[8])*.56:0)
+const x=(p[2].x+p[5].x+p[0].x)/3,y=(p[2].y+p[5].y)/2+width*.28
+if(width>.008&&Math.hypot((x-.5)*ratio,(y-.5)/1.22)<=width)return 25
+}
+if(!ok(11)||!ok(12))return 0
+const span=dist(p[11],p[12])
+if(span<.015)return 0
+for(const [i,j,r] of [[11,12,.16],[11,13,.14],[13,15,.11],[12,14,.14],[14,16,.11],[23,25,.19],[25,27,.13],[24,26,.19],[26,28,.13]]){
+if(!ok(i)||!ok(j))continue
+const a=p[i],b=p[j],dx=(b.x-a.x)*ratio,dy=b.y-a.y
+const u=Math.max(0,Math.min(1,((.5-a.x)*ratio*dx+(.5-a.y)*dy)/(dx*dx+dy*dy||1)))
+if(dist(center,{x:a.x+u*dx/ratio,y:a.y+u*dy})<span*r)return 10
+}
+return inside(p)?10:0
+}
 function inside(p){if(!p)return false;let pts=[11,12,24,23].map(i=>p[i]);if(pts.some(a=>a.visibility<.5))return false
 let yes=false;pts.forEach((a,i)=>{let b=pts[(i+1)%4];if((a.y>.5)!=(b.y>.5)&&.5<(b.x-a.x)*(.5-a.y)/(b.y-a.y)+a.x)yes=!yes});return yes}
 const green='#beff36'
@@ -145,6 +195,15 @@ function ring(x,y,r,col,l=2){g.strokeStyle=col;g.lineWidth=l;g.beginPath();g.arc
 function label(s,x,y,col='white'){g.fillStyle=col;g.font='bold 15px monospace';g.fillText(s,x,y)}
 function frame(t){requestAnimationFrame(frame)
 g.clearRect(0,0,w,h)
+if(ended)next=0
+if(next){
+if(t>=next){if(solo||wins===2||losses===2)result();else begin()}
+else{
+rect(0,0,w,h,'#031115cd');g.save();g.textAlign='center'
+label(feedback&&enemy===0?feedback:'KONIEC RUNDY',w/2,h/2-50,green)
+label(banner,w/2,h/2-12)
+g.font='bold 44px monospace';g.fillText(wins+' : '+losses,w/2,h/2+46);g.restore();return
+}}
 if(!play||solo){
 let bg=g.createRadialGradient(w*.65,h*.25,0,w*.5,h*.3,h);bg.addColorStop(0,'#274848');bg.addColorStop(1,'#060d10');rect(0,0,w,h,bg)
 for(let x=0;x<w;x+=36)rect(x,0,1,h,'#ffffff0b')
@@ -152,21 +211,38 @@ for(let y=0;y<h;y+=36)rect(0,y,w,1,'#ffffff0b')
 if(!play){for(let r of [45,80,155,190])ring(w*.76,h*.18,r,'#c7ff4322');return}
 let dx=Math.sin(t*.002)*w*.32,r=Math.min(48,w*.105)
 for(let i=4;i;i--)ring(w/2+dx,h/2,r*i/4,i%2?green:'white',5)
-aim=Math.abs(dx)<r
-}else if(t-scan>95&&v.readyState>=2){scan=t;try{let p=model.detectForVideo(v,t).landmarks[0];detected=!!p;aim=inside(p)}catch{finish('Błąd analizy obrazu.');return}}
-if(reloading&&t>=reloading){ammo=8;reloading=0;tone(750)}
+aim=Math.abs(dx)<r/3?25:Math.abs(dx)<r?10:0
+}else if(t-scan>95&&v.readyState>=2){scan=t;try{let p=model.detectForVideo(v,t).landmarks[0];detected=!!p;aim=zone(p)}catch{finish('Błąd analizy obrazu.');return}}
+if(reloading&&t>=reloading){ammo=12;reloading=0;tone(750)}
 if(t-hurt<400){g.strokeStyle='#ff3945';g.lineWidth=36;g.strokeRect(0,0,w,h)}
 rect(0,0,w,78,'#061016cc');label('TY  '+hp+' HP',18,35,green);label((solo?'CEL':'RYWAL')+'  '+enemy,w-128,35)
 rect(18,48,(w/2-32)*hp/100,6,green);rect(w/2+14,48,(w/2-32)*enemy/100,6,'#ff6855')
-g.save();g.translate(w/2,h/2)
+g.save();g.textAlign='center';label(wins+' : '+losses,w/2,34)
+label(solo?'TRENING':('RUNDA '+(wins+losses+1)),w/2,73,'#c9dfe0')
+g.translate(w/2,h/2)
+if(t<go){
+let n=Math.ceil((go-t)/1000)
+if(n!==ticks){ticks=n;tone(660)}
+rect(-100,-66,200,132,'#071115dc');label('PRZYGOTUJ SIĘ',0,-32,green)
+g.font='bold 60px monospace';g.fillText(n,0,36);g.restore();return
+}
+if(ticks){ticks=0;tone(1250)}
+if(t<go+550)label('START',0,-80,green)
+if(reloading){rect(-52,62,104,4,'#102126');rect(-52,62,104*(1-(reloading-t)/1150),4,green);label('PRZEŁADOWANIE',0,53)}
+if(t-hurt<400){rect(-w/2,-h/2,w,h,'#ff33451c');label('OBRAŻENIA',0,-105,'#ff625e')}
+
 for(let i=0;i<4;i++){g.rotate(Math.PI/2);rect(9,-1,12,2,aim?green:'white');if(t-hit<230){g.save();g.rotate(.785);rect(6,-2,14,4,green);g.restore()}}
 ring(0,0,2,aim?green:'white')
-g.textAlign='center';label(t-hit<240?'−25':aim?'W CELU':solo?'Traf w tarczę':detected?'':'Szukam sylwetki',0,-44,aim?green:'white')
+g.textAlign='center';label(t-hit<350?feedback:aim===25?'GŁOWA':aim?'W CELU':solo?'Traf w tarczę':detected?'':'Szukam sylwetki',0,-44,aim?green:'white')
 g.translate(0,h*.5);g.scale(Math.min(w/390,h/720),Math.min(w/390,h/720));g.translate(0,reloading?105:-Math.max(0,1-(t-last)/160)*32)
+g.rotate(Math.sin(t*.002)*.018)
+if(t-last<220){let a=(t-last)/220;g.save();g.translate(30+150*a,-125-100*Math.sin(a*3));g.rotate(a*9);rect(-9,-4,18,8,'#e1aa54');rect(-7,-3,14,2,'#ffea94');g.restore()}
 if(t-last<75){ring(0,-195,23,'#fff688',16);rect(-6,-242,12,68,'white')}
 for(let i=0;i<100;i++){let b=26+i*.29;rect(-b,-175+i*1.6,2*b,2,'#526169');rect(-b+5,-175+i*1.6,b*2-10,2,'#263039')}
+for(let i=0;i<6;i++)rect(-32-i*2,-126+i*8,64+i*4,4,'#111f28')
+rect(-17,-164,34,18,'#0c1519');rect(-12,-160,24,3,green)
 rect(-57,-65,114,80,'#11191e');rect(-40,-83,80,24,'#0b1115');rect(-4,-186,8,13,green)
 for(let x of [-32,24])rect(x,-79,8,8,green)
-label(reloading?'…':ammo+' / 8',0,-28,ammo?green:'#ff6855');g.restore()}
+label(reloading?'…':ammo+' / 12',0,-28,ammo?green:'#ff6855');g.restore()}
 requestAnimationFrame(frame)
 
