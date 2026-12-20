@@ -9,7 +9,8 @@ function finish(s){if(ended)return;ended=true;$('#again').hidden=true;document.q
 $('#cancel').onclick=$('#exit').onclick=()=>{if(connected&&!ended)conn.send('bye');location.reload()}
 $('#solo').onclick=()=>{init();solo=true;start()}
 $('#host').onclick=()=>room(true)
-$('#join').onclick=()=>room(false)
+if($('#trio'))$('#trio').onclick=()=>groupRoom(true,String(1000000+crypto.getRandomValues(new Uint32Array(1))[0]%9000000))
+$('#join').onclick=()=>{let code=$('#code').value.trim();if(/^\d{7}$/.test(code))groupRoom(false,code);else room(false)}
 let pulse,deadline,localReady=false,connected=false
 function timeout(ms,message){clearTimeout(deadline);deadline=setTimeout(()=>finish(message),ms)}
 async function script(path){
@@ -21,7 +22,7 @@ throw Error('Nie udało się pobrać biblioteki sieciowej. Sprawdź blokowanie s
 async function room(create){
 leader=create
 let id=create?String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000):$('#code').value.trim()
-if(!/^\d{6}$/.test(id)){msg.textContent='Wpisz 6 cyfr kodu.';return}
+if(!/^\d{6}$/.test(id)){msg.textContent='Wpisz kod 6 lub 7 cyfr.';return}
 init()
 const hint='Sprawdź kod i połączenie z internetem.'
 msg.textContent='Łączenie z serwerem…'
@@ -159,7 +160,7 @@ if(!play||t<go||reloading||t-last<225)return
 if(!ammo)return reload()
 ammo--;shots++;last=t;tone(310);navigator.vibrate?.(18)
 if(aim&&(solo||t-scan<300)){
-if(solo||leader)damage(true,aim);else conn.send(['shot',round,++seq,aim])
+if(trio)send3(['hit',matchRound,++seq,target,aim]);else if(solo||leader)damage(true,aim);else conn.send(['shot',round,++seq,aim])
 }
 if(!ammo&&play)reload()
 }
@@ -208,6 +209,9 @@ if(!play||solo){
 let bg=g.createRadialGradient(w*.65,h*.25,0,w*.5,h*.3,h);bg.addColorStop(0,'#274848');bg.addColorStop(1,'#060d10');rect(0,0,w,h,bg)
 for(let x=0;x<w;x+=36)rect(x,0,1,h,'#ffffff0b')
 for(let y=0;y<h;y+=36)rect(0,y,w,1,'#ffffff0b')
+if(trio&&!ended&&phase==='fight'&&!hp){
+ g.save();g.textAlign='center';label('ODPADASZ Z RUNDY',w/2,h/2,green);label('Czekaj na wynik rywali',w/2,h/2+32);g.restore();return
+}
 if(!play){for(let r of [45,80,155,190])ring(w*.76,h*.18,r,'#c7ff4322');return}
 let dx=Math.sin(t*.002)*w*.32,r=Math.min(48,w*.105)
 for(let i=4;i;i--)ring(w/2+dx,h/2,r*i/4,i%2?green:'white',5)
@@ -215,10 +219,10 @@ aim=Math.abs(dx)<r/3?25:Math.abs(dx)<r?10:0
 }else if(t-scan>95&&v.readyState>=2){scan=t;try{let p=model.detectForVideo(v,t).landmarks[0];detected=!!p;aim=zone(p)}catch{finish('Błąd analizy obrazu.');return}}
 if(reloading&&t>=reloading){ammo=12;reloading=0;tone(750)}
 if(t-hurt<400){g.strokeStyle='#ff3945';g.lineWidth=36;g.strokeRect(0,0,w,h)}
-rect(0,0,w,78,'#061016cc');label('TY  '+hp+' HP',18,35,green);label((solo?'CEL':'RYWAL')+'  '+enemy,w-128,35)
+rect(0,0,w,78,'#061016cc');label((trio?tag(me)+'  ':'TY  ')+hp+' HP',18,35,green);label((trio?tag(target):solo?'CEL':'RYWAL')+'  '+enemy,w-128,35)
 rect(18,48,(w/2-32)*hp/100,6,green);rect(w/2+14,48,(w/2-32)*enemy/100,6,'#ff6855')
-g.save();g.textAlign='center';label(wins+' : '+losses,w/2,34)
-label(solo?'TRENING':('RUNDA '+(wins+losses+1)),w/2,73,'#c9dfe0')
+g.save();g.textAlign='center';label(trio?score[me]+' ★':wins+' : '+losses,w/2,34)
+label(solo?'TRENING':('RUNDA '+(trio?score.reduce((a,b)=>a+b,1):wins+losses+1)),w/2,73,'#c9dfe0')
 g.translate(w/2,h/2)
 if(t<go){
 let n=Math.ceil((go-t)/1000)
@@ -246,3 +250,146 @@ for(let x of [-32,24])rect(x,-79,8,8,green)
 label(reloading?'…':ammo+' / 12',0,-28,ammo?green:'#ff6855');g.restore()}
 requestAnimationFrame(frame)
 
+
+let trio=false,me=-1,target=-1,send3,players=[],life=[100,100,100],score=[0,0,0],phase='',matchRound=0
+const ids=[0,1,2],tag=i=>'G'+(i+1)
+function targets(){
+ const options=ids.filter(i=>i!==me)
+ if(!life[target])target=options.find(i=>life[i])??options[0]
+ enemy=life[target]
+ options.forEach((i,j)=>{
+ const b=$('#target'+j)
+ b.textContent=tag(i)+' · '+life[i]+' HP · '+score[i]+' ★'
+ b.disabled=!life[i]||!hp
+ b.className=target===i?'lime':''
+ b.onclick=()=>{target=i;targets()}
+ })
+ $('#targets').hidden=false
+}
+async function groupRoom(host,code){
+ trio=true;leader=host;init()
+ const mine=crypto.randomUUID(),topic='trigger-ar/trio4/'+code
+ const present={},votes=new Set(),prepared=new Set(),lastShot=[0,0,0]
+ let rev=0,applied=-1,server=host?mine:null,stage='lobby',num=0,points=[0,0,0],health=[100,100,100],until=0
+ let roster=host?[mine]:[],ping=Date.now()
+ msg.textContent='Łączenie…'
+ timeout(20000,'Nie znaleziono pokoju. Sprawdź kod.')
+ try{
+ await script('mqtt@5.10.3/dist/mqtt.min.js')
+ if(ended)return
+ const client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{reconnectPeriod:0,connectTimeout:14000})
+ peer={destroy:()=>client.end(true)}
+ function publish(data){client.publish(topic,JSON.stringify([mine,data]),{qos:1})}
+ function snapshot(event){
+ const data=['sync',++rev,roster,stage,num,health,points,prepared.size,votes.size,event]
+ publish(data);apply(data)
+ }
+ function advance(){
+ stage='fight';num++;health=[100,100,100];lastShot.fill(0);until=Date.now()+2850;snapshot()
+ }
+ function command(from,d){
+ if(ended)return
+ if(!roster.includes(from)){
+ if(d[0]!=='join')return
+ if(roster.length===3){publish(['full',from]);return}
+ roster.push(from);present[from]=Date.now();snapshot();return
+ }
+ const i=roster.indexOf(from)
+ present[from]=Date.now()
+ if(d[0]==='bye'){
+ if(stage!=='lobby')return stop(tag(i)+' opuszcza mecz.')
+ roster.splice(i,1);prepared.delete(from);snapshot();return
+ }
+ if(d[0]==='ready'&&stage==='lobby'){
+ prepared.add(from)
+ if(prepared.size===3)advance();else snapshot()
+ }
+ if(d[1]!==num)return
+ if(d[0]==='again'&&stage==='final'){
+ votes.add(from)
+ if(votes.size===3){votes.clear();points=[0,0,0];advance()}else snapshot()
+ }
+ if(d[0]!=='hit'||stage!=='fight'||Date.now()<until)return
+ const [,,n,j,value]=d
+ if(!Number.isInteger(n)||n<=lastShot[i]||!ids.includes(j)||j===i||!health[i]||!health[j]||![10,25].includes(value))return
+ lastShot[i]=n;health[j]=Math.max(0,health[j]-value)
+ const alive=ids.filter(k=>health[k])
+ if(alive.length===1){
+ const winner=alive[0];points[winner]++;stage='break'
+ setTimeout(()=>{if(ended)return;if(points[winner]===2){stage='final';snapshot()}else advance()},2300)
+ }
+ snapshot([i,j,value])
+ }
+ function stop(reason){publish(['stop',reason]);finish(reason)}
+ function apply([,r,list,status,no,values,totals,count,rematches,event]){
+ if(ended||r<=applied||!list.includes(mine))return
+ ping=Date.now();applied=r;players=list;me=list.indexOf(mine)
+ if(!connected){connected=true;clearTimeout(deadline)}
+ const changed=phase!==status||matchRound!==no
+ phase=status;matchRound=no
+ if(status==='lobby'){
+ msg.textContent='Kod '+code+'  •  '+list.length+'/3  •  Ty: '+tag(me)+'\nGotowi: '+count+'/3'+(list.length<3?' • czekamy na graczy':'')+'\nPrzed strzałem wybierz numer rywala na ekranie.'
+ if(!localReady&&!document.querySelector('#cameraStart')){
+ let btn=document.createElement('button');btn.id='cameraStart';btn.className='lime';btn.textContent='Włącz kamerę';msg.after(btn)
+ btn.onclick=()=>{btn.disabled=true;btn.textContent='Uruchamianie…';audio?.resume();camera()}
+ }
+ return
+ }
+ score=totals.slice();life=values.slice()
+ if(status==='fight'&&changed){
+ if(!score.some(Boolean))shots=hits=heads=0
+ $('#again').hidden=true;target=-1;start()
+ }
+ hp=life[me];targets()
+ if(event){
+ const [a,b,d]=event
+ if(a===me){hits++;if(d===25)heads++;feedback=tag(b)+(d===25?' HEADSHOT −25':' −10');hit=performance.now();tone(1700)}
+ if(b===me){hurt=performance.now();tone(120);navigator.vibrate?.(90)}
+ }
+ if(status==='fight'&&!hp){play=false;$('#fire').hidden=$('#reload').hidden=true}
+ if(status==='fight'&&hp)$('#fire').hidden=$('#reload').hidden=false
+ if(status==='break'||status==='final'){
+ play=false;$('aside').hidden=true;$('main').hidden=false
+ const winner=life.findIndex(x=>x>0)
+ $('#desc').textContent=(winner===me?'Wygrywasz':tag(winner)+' wygrywa')+(status==='final'?' mecz!':' rundę!')
+ msg.textContent=ids.map(i=>tag(i)+'  '+score[i]+' ★').join('   ')+'\nTy: '+tag(me)+' • Trafienia '+hits+'/'+shots+' • Głowa '+heads
+ if(status==='final'){
+ $('#again').hidden=false;$('#again').textContent='Rewanż • '+rematches+'/3'
+ $('#again').onclick=()=>send3(['again',matchRound])
+ }else msg.textContent+='\n'+(score[winner]===2?'Koniec meczu':'Za chwilę kolejna runda')
+ }
+ }
+ send3=d=>host?command(mine,d):publish(d)
+ conn={send:d=>{if(d==='ready')document.querySelector('#cameraStart')?.remove();if(host&&d==='bye')stop('Gospodarz opuścił pokój.');else send3([d])}}
+ client.on('error',()=>finish('Błąd serwera gry.'))
+ client.on('close',()=>finish('Utracono połączenie.'))
+ client.on('message',(_,buf,packet)=>{
+ if(ended||packet.retain||buf.length>900)return
+ try{
+ const [from,d]=JSON.parse(buf.toString())
+ if(from===mine||typeof from!=='string'||!Array.isArray(d))return
+ if(host){command(from,d);return}
+ if(d[0]==='full'&&d[1]===mine&&!connected)return finish('Pokój jest pełny.')
+ if(!server&&d[0]==='sync'&&d[2].includes(mine))server=from
+ if(from!==server)return
+ if(d[0]==='stop')finish('Gracz opuścił mecz.')
+ if(d[0]==='sync')apply(d)
+ }catch{}
+ })
+ client.on('connect',()=>client.subscribe(topic,{qos:1},(e,res)=>{
+ if(e||res[0].qos===128)return finish('Nie udało się otworzyć pokoju.')
+ if(host)snapshot();else publish(['join'])
+ pulse=setInterval(()=>{
+ if(!host){
+ if(connected&&Date.now()-ping>30000)return finish('Utracono połączenie z gospodarzem.')
+ publish([connected?'ping':'join']);return
+ }
+ for(const p of roster.slice(1))if(Date.now()-present[p]>30000){
+ if(stage!=='lobby')return stop('Gracz stracił połączenie.')
+ roster.splice(roster.indexOf(p),1);prepared.delete(p)
+ }
+ snapshot()
+ },1800)
+ }))
+ }catch(e){finish('Błąd połączenia. '+e.message)}
+}
