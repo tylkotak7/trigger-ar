@@ -2,16 +2,16 @@
 <style>
 *{box-sizing:border-box;touch-action:manipulation;user-select:none}body{margin:0;background:#081114;color:white;font:16px Arial;overflow:hidden}video,canvas,main{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}main{overflow:auto;background:linear-gradient(0deg,#060d10 10%,transparent 86%);display:flex;align-items:center;justify-content:center;padding:20px}section{width:min(380px,100%);margin:auto}b,small{font:bold 12px monospace;letter-spacing:2px;color:#c1fc44}h1{font:italic 1000 clamp(42px,13vw,64px)/1 Arial;letter-spacing:-4px;margin:12px 0}i{color:#bdff32}p{color:#c1ccce;font-size:14px;line-height:1.45}button,input{font:bold 15px Arial;border:1px solid #546469;color:white;background:#162328;border-radius:8px;padding:16px;width:100%;margin:5px 0}button:active{transform:scale(.96)}.lime{background:#bcff38;color:#091210;border:none}div{display:flex;gap:8px}input{width:45%;text-align:center;letter-spacing:3px;user-select:text}#fire,#reload,#exit{position:fixed;width:auto;bottom:6%;right:6%;border-radius:60px}#fire{height:94px;width:94px;font-size:38px;border:5px double #162328}#reload{left:5%;right:auto}#exit{top:12%;bottom:auto;padding:10px} [hidden]{display:none!important}#msg{white-space:pre-line;color:#bcff38;font:bold 16px monospace}
 section{background:#071013df;border:1px solid #354952;border-radius:20px;padding:22px;box-shadow:0 20px 70px #0008}h1{font-size:clamp(34px,12vw,53px);letter-spacing:-3px}.rules{justify-content:space-between;margin:16px 0;font:bold 22px monospace}em{font:11px monospace;color:#bbd1d2}section>p:last-child{font-size:12px;margin-bottom:0}#fire{box-shadow:0 0 0 5px #bcff3830}#exit{top:90px}#msg{line-height:1.55}button{touch-action:none}
-#targets{position:fixed;left:2%;top:80px;width:min(78%,440px);gap:5px}#targets button{padding:12px 0;font:700 clamp(10px,3vw,14px) monospace}#targets button:disabled{opacity:.6}#exit{right:2%;top:80px}input{padding:12px 3px;letter-spacing:1px}section{padding:17px}
-</style>
+#targets{position:fixed;left:2%;top:80px;width:min(78%,440px);gap:5px}#targets span{border-radius:8px;text-align:center;flex:1;background:#13212a;color:white;padding:12px 0;font:700 clamp(10px,3vw,14px) monospace}#targets button:disabled{opacity:.6}#exit{right:2%;top:80px}input{padding:12px 3px;letter-spacing:1px}section{padding:17px}
+#targets span.lime{background:#bcff38;color:#111}#sample{position:fixed;bottom:5%;left:5%;width:90%;display:block;padding:14px;background:#061016ee;border-radius:14px;text-align:center}</style>
 <video muted playsinline id="vid"></video><canvas id="screen"></canvas>
-<aside hidden><div id="targets" hidden><button id="target0"></button><button id="target1"></button></div><button id="fire" class="lime" aria-label="Strzał">◎</button><button id="reload">↻ Przeładuj</button><button id="exit">Wyjdź</button></aside>
-<main><section><b>◉ &nbsp; ARENA 4.0 &nbsp; / &nbsp; 2–3 GRACZY</b>
+<div id="sample" hidden><p id="sampleInfo"></p><button id="saveColor" class="lime">Zapisz kolor</button><button onclick="location.reload()">Wróć</button></div><aside hidden><div id="targets" hidden><span id="target0"></span><span id="target1"></span></div><button id="fire" class="lime" aria-label="Strzał">◎</button><button id="reload">↻ Przeładuj</button><button id="exit">Wyjdź</button></aside>
+<main><section><b>◉ &nbsp; ARENA 5.0 &nbsp; / &nbsp; 2–3 GRACZY</b>
 <h1>TRIGGER <i>AR</i></h1>
 <p id="desc">Gra do dwóch wygranych rund.<div class="rules"><span>100 <em>HP</em></span><span>10 <em>CIAŁO</em></span><span>25 <em>GŁOWA</em></span></div></p>
 <article><button class=lime id="host">Pojedynek · 2 osoby</button><button id="trio">Każdy na każdego · 3 osoby</button>
 <div><input maxlength=7 inputmode=numeric placeholder="Kod" aria-label="Kod pokoju" id="code"><button id="join">Dołącz →</button></div>
 <button id="solo">Trening bez kamery</button></article>
 <p id="msg"></p><button class=lime hidden id=again>Rewanż</button><button id="cancel" hidden>Wróć</button>
-<p>Grajcie w pustej, bezpiecznej przestrzeni, bez osób postronnych. Kamera wykrywa dowolną sylwetkę. Obraz zostaje na telefonie. Wynik i trafienia przechodzą przez publiczny serwer EMQX.</p></section></main>
-<script type=module src="./game.js?v=4trio"></script></html>
+<p>Grajcie w pustej, bezpiecznej przestrzeni, bez osób postronnych. Kamera wykrywa dowolną sylwetkę. Obraz zostaje na telefonie. Kolor koszulki, wynik i trafienia przechodzą przez publiczny serwer EMQX.</p></section></main>
+<script type=module src="./game.js?v=5auto"></script></html>
